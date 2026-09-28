@@ -1,0 +1,6 @@
+# Keep every text file LF in the repository and in the working tree. The
+# fixtures are captured HTML snapshots, so rewriting their newlines would make
+# them stop matching what the server actually sent.
+* text=auto eol=lf
+*.png binary
+*.gif binary
