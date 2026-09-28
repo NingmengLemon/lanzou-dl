@@ -195,6 +195,8 @@ src/lanzou_dl/
   downloader.py  parallel downloads, resume, size and hash verification
   report.py      the run report, retries and re-verification
   cli.py         command line interface
+docs/
+  live-checks.md what can only be verified against the real site, and how
 tests/
   fixtures/      captured page variants the parsers are tested against
 ```
@@ -215,3 +217,7 @@ site when you want that.
 
 The version lives in `pyproject.toml`; `lanzou_dl.__version__` reads it back from
 the installed metadata, and a test fails if the two ever disagree.
+
+A few things cannot be unit tested, such as whether the download CDN still
+honours `Range`, or which `/fn` variant a request returned. [docs/live-checks.md](docs/live-checks.md)
+records how each of those was established and how to repeat it.
