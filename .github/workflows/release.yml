@@ -3,6 +3,14 @@ name: release
 on:
   push:
     tags: ["v*"]
+  # Lets the whole pipeline be rehearsed without creating a release, which is
+  # the only way to find a broken build step before a tag is pushed.
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Also publish the artifacts as a GitHub release
+        type: boolean
+        default: false
 
 # gh release create needs to write the release; nothing else here does.
 permissions:
@@ -17,25 +25,57 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
 
+      - name: Work out which version this is
+        id: version
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="$(uv version --short)"
+          fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+          echo "version: $version"
+
       # A tag can point at any commit, so re-run the suite rather than trust
       # that ci.yml already covered it.
       - run: uv sync --locked --all-groups
       - run: uv run pytest -q
 
-      - name: Check the changelog mentions this version
+      - name: Check the tag agrees with the packaged version
+        if: github.ref_type == 'tag'
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          grep -q "## \[$version\]" CHANGELOG.md
+          packaged="$(uv version --short)"
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$tag" != "$packaged" ]; then
+            echo "tag says $tag but pyproject.toml says $packaged" >&2
+            exit 1
+          fi
+
+      - name: Check the changelog mentions this version
+        run: grep -q "## \[${{ steps.version.outputs.value }}\]" CHANGELOG.md
 
       - run: uv build
 
       # Prove the artifacts run on their own before publishing them.
-      - name: Smoke test the built wheel
+      - name: Smoke test the built artifacts
         run: |
           uvx --from "$(ls dist/*.whl)" lanzou-dl --version
           uvx --from "$(ls dist/*.tar.gz)" lanzou-dl --version
 
       - name: Publish the release
+        if: github.ref_type == 'tag' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes --verify-tag
+        run: |
+          gh release create "v${{ steps.version.outputs.value }}" dist/* \
+            --generate-notes --verify-tag
+
+      - name: Summarise
+        run: |
+          {
+            echo "version: ${{ steps.version.outputs.value }}"
+            echo "published: ${{ github.ref_type == 'tag' || inputs.publish }}"
+            echo
+            echo "artifacts:"
+            ls -l dist
+          } >> "$GITHUB_STEP_SUMMARY"
