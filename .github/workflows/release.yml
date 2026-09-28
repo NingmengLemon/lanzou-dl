@@ -1,0 +1,41 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+# gh release create needs to write the release; nothing else here does.
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+
+      # A tag can point at any commit, so re-run the suite rather than trust
+      # that ci.yml already covered it.
+      - run: uv sync --locked --all-groups
+      - run: uv run pytest -q
+
+      - name: Check the changelog mentions this version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -q "## \[$version\]" CHANGELOG.md
+
+      - run: uv build
+
+      # Prove the artifacts run on their own before publishing them.
+      - name: Smoke test the built wheel
+        run: |
+          uvx --from "$(ls dist/*.whl)" lanzou-dl --version
+          uvx --from "$(ls dist/*.tar.gz)" lanzou-dl --version
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes --verify-tag

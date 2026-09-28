@@ -1,5 +1,7 @@
 """Batch downloader for Lanzou Cloud (蓝奏云) share links."""
 
+from importlib.metadata import PackageNotFoundError, version
+
 from .acw import ChallengeError, solve
 from .client import ChallengeFailed, Client, LanzouError, Throttle
 from .downloader import FileResult, download_all, sha256_file
@@ -12,6 +14,12 @@ from .share import (
     list_files,
     parse_share_url,
 )
+
+try:
+    # pyproject.toml is the single source of truth for the version.
+    __version__ = version("lanzou-dl")
+except PackageNotFoundError:  # pragma: no cover - only when run from a bare checkout
+    __version__ = "0+unknown"
 
 __all__ = [
     "ChallengeError",
@@ -27,6 +35,7 @@ __all__ = [
     "ShareRef",
     "Throttle",
     "VerifyResult",
+    "__version__",
     "download_all",
     "list_files",
     "parse_share_url",
@@ -34,5 +43,3 @@ __all__ = [
     "solve",
     "verify",
 ]
-
-__version__ = "0.1.0"

@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-09-29
+
+### Added
+
+- Batch download of every file in a Lanzou Cloud folder share (`/bXXXX`,
+  `/s/XXXX`) or single-file share (`/iXXXX`), with `-p` for the password and
+  `-o` for the destination.
+- A solver for Aliyun's `acw_sc__v2` JavaScript challenge, in pure Python, so
+  the share pages and download hosts can be reached without a browser. The
+  cookie is answered per host on first contact.
+- Parallel downloads (`-j`) with per-file retries, `Range` resume from a
+  `.part` file, and a byte-count check before a download is given its final
+  name.
+- Spacing of the link-signing requests (`--resolve-interval`), because
+  `ajaxfile.php` answers a burst with `HTTP 409`.
+- `--list` (`--json` for machine-readable output) and `--dry-run` to inspect a
+  share without fetching it.
+- `--json-report` records status, size, SHA-256 and error per file;
+  `--verify-report` re-checks those files; `--retry-report` re-fetches whatever
+  is failed or damaged and merges the outcome back into the report.
+- Non-zero exit codes with the failure list repeated on stderr, so a run cannot
+  end quietly with missing files.

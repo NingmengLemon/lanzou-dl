@@ -2,13 +2,31 @@
 
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 
 import pytest
 
-from lanzou_dl.cli import EXIT_OK, EXIT_USAGE, main
+from lanzou_dl import __version__
+from lanzou_dl.cli import EXIT_OK, EXIT_USAGE, build_parser, main
 from lanzou_dl.downloader import FileResult
 from lanzou_dl.report import Report
+
+
+def test_version_comes_from_the_packaging_metadata() -> None:
+    """pyproject.toml is the single source; a hard-coded copy would drift."""
+    pyproject = Path(__file__).resolve().parent.parent / "pyproject.toml"
+    with pyproject.open("rb") as handle:
+        declared = tomllib.load(handle)["project"]["version"]
+    assert __version__ == declared
+    assert __version__ != "0+unknown"
+
+
+def test_version_flag_prints_it(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        build_parser().parse_args(["--version"])
+    assert exit_info.value.code == 0
+    assert __version__ in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(

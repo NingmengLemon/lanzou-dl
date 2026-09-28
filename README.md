@@ -10,7 +10,28 @@ share and fetches everything without a browser.
 ## Requirements
 
 - Python 3.11+
-- [uv](https://docs.astral.sh/uv/) (or `pip install .`)
+- [uv](https://docs.astral.sh/uv/) (or plain `pip install .`)
+
+## Install
+
+Run it straight from a checkout, installing nothing:
+
+```bash
+uvx --from . lanzou-dl --help
+```
+
+Or put the command on your `PATH`:
+
+```bash
+uv tool install .
+uv tool upgrade lanzou-dl   # after pulling new changes
+```
+
+Once the repository has a remote, `uv tool install git+<url>` behaves the same
+way. `uv build` produces a wheel and an sdist under `dist/`; pushing a `v*` tag
+runs `.github/workflows/release.yml`, which re-runs the tests, checks that
+`CHANGELOG.md` mentions the version, smoke-tests both artifacts, and publishes
+them as a GitHub release.
 
 ## Usage
 
@@ -51,6 +72,7 @@ over it.
 | `--retry-report PATH` | re-fetch what a report shows as failed or damaged |
 | `--verify-report PATH` | re-check that the files a report recorded are intact |
 | `--proxy URL` | route through a proxy |
+| `--version` | print the version and exit |
 
 Combinations that would do nothing useful are refused rather than ignored, for
 example `--json` without `--list`, or `--verify-report` alongside
@@ -151,7 +173,11 @@ wins.
   says so and points at the folder link. Those two pages have byte-identical
   request shapes, so the difference is on Lanzou's side, not a parsing choice.
 - Promoted rows in a folder listing (`t != 0`) point outside the share and are
-  skipped.
+  skipped, which is what the site's own page does with them.
+- Subfolders inside a share are a paid Lanzou feature. Without an account that
+  has it, there was no way to observe how they are represented: every listing
+  read returned plain files (`t = 0`) or a promoted row (`t = 1`) and nothing
+  else, so a share that does contain a subfolder may come through incomplete.
 - The tool reads the parameters each page publishes rather than hard-coding an
   API version, so a layout change raises `PageFormatError` instead of
   downloading the wrong thing. The `acw_sc__v2` permutation and key are fixed
@@ -186,3 +212,6 @@ uv run ruff format --check .
 Python 3.11 and 3.13. The unit tests never touch the network; the workflow also
 carries a manual `workflow_dispatch` job that lists one share through the real
 site when you want that.
+
+The version lives in `pyproject.toml`; `lanzou_dl.__version__` reads it back from
+the installed metadata, and a test fails if the two ever disagree.

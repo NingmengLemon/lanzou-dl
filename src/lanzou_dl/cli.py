@@ -9,6 +9,7 @@ import json
 import sys
 from pathlib import Path
 
+from . import __version__
 from .client import DEFAULT_RESOLVE_INTERVAL, Client, LanzouError
 from .downloader import FileResult, download_all, plan_paths
 from .report import Report, ReportError, VerifyResult, verify
@@ -43,6 +44,7 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="?",
         help="share link, e.g. https://example.invalid/b0demo123",
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument(
         "-p", "--password", help="share password (also read from ?pwd= in the link)"
     )
