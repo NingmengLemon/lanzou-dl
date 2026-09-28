@@ -60,9 +60,10 @@ _PASSWORD_FIELDS = ("pwd", "p")
 _PASSWORD_MARKERS = ("密码",)
 
 _BARE_FILE_HINT = (
-    "a bare /iXXXX single-file link whose page shows its own password prompt is not "
-    "the same authorisation as the folder listing, and Lanzou answers 密码错误 for the "
-    "folder password there; download the file through the folder link (/bXXXX) instead"
+    "this bare /iXXXX page shows its own password prompt, which asks for that file's "
+    "提取码 rather than the password of any folder the file sits in; pass the one shown "
+    "beside the file link, or use the folder link (/bXXXX) so the listing carries the "
+    "authorisation instead"
 )
 
 

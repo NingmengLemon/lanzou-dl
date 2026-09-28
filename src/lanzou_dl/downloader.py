@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import random
 import re
 import time
@@ -59,6 +60,17 @@ class FileResult:
     size: int = 0
     seconds: float = 0.0
     error: str | None = None
+    #: SHA-256 of the file as it now sits on disk; ``None`` when not computed.
+    sha256: str | None = None
+
+
+def sha256_file(path: Path, chunk_size: int = 1 << 20) -> str:
+    """Hash a file by streaming it, so large downloads do not need to fit in RAM."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while chunk := handle.read(chunk_size):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def safe_filename(name: str) -> str:
@@ -106,9 +118,10 @@ async def download_all(
     directory: Path,
     *,
     jobs: int = 4,
-    retries: int = 3,
+    retries: int = 4,
     overwrite: bool = False,
     password: str | None = None,
+    checksum: bool = True,
     on_done: Callable[[FileResult], None] | None = None,
 ) -> list[FileResult]:
     """Download *files* into *directory* with a bounded number of workers."""
@@ -137,6 +150,7 @@ async def download_all(
                     retries=retries,
                     overwrite=overwrite,
                     password=password,
+                    checksum=checksum,
                 )
             except (LanzouError, httpx.HTTPError, OSError) as exc:
                 result = FileResult(name=remote.name, status="failed", error=str(exc))
@@ -164,15 +178,21 @@ async def download_one(
     remote: RemoteFile,
     path: Path,
     *,
-    retries: int = 3,
+    retries: int = 4,
     overwrite: bool = False,
     password: str | None = None,
+    checksum: bool = True,
 ) -> FileResult:
     """Download a single file, re-resolving its link before every attempt."""
     if path.exists():
         existing = path.stat().st_size
         if not overwrite and _looks_complete(existing, remote.size_bytes, remote.size_slack):
-            return FileResult(name=remote.name, status="skipped", size=existing)
+            return FileResult(
+                name=remote.name,
+                status="skipped",
+                size=existing,
+                sha256=sha256_file(path) if checksum else None,
+            )
 
     part = path.with_name(path.name + ".part")
     started = time.monotonic()
@@ -188,6 +208,7 @@ async def download_one(
                 status="downloaded",
                 size=size,
                 seconds=time.monotonic() - started,
+                sha256=sha256_file(path) if checksum else None,
             )
         except (LanzouError, httpx.HTTPError, OSError) as exc:
             last_error = exc

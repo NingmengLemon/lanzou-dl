@@ -43,13 +43,54 @@ over it.
 | `--retries` | attempts per file, default 4; the link is re-resolved each attempt |
 | `--resolve-interval` | minimum spacing between link requests, default 0.35s |
 | `--overwrite` | re-download files that already exist |
+| `--no-checksum` | skip hashing each file |
 | `--list` | list the files and stop |
-| `--json-report PATH` | write a per-file result report |
+| `--list --json` | print that listing as JSON |
+| `--dry-run` | show which files would be fetched, and which already exist |
+| `--json-report PATH` | write the per-file result as JSON |
+| `--retry-report PATH` | re-fetch what a report shows as failed or damaged |
+| `--verify-report PATH` | re-check that the files a report recorded are intact |
 | `--proxy URL` | route through a proxy |
+
+Combinations that would do nothing useful are refused rather than ignored, for
+example `--json` without `--list`, or `--verify-report` alongside
+`--json-report`.
 
 Exit code is `0` only when nothing failed, `1` when at least one file failed,
 `2` for bad arguments. Failures are always listed again on stderr, so a run
 never ends quietly with missing files.
+
+## Reports, retries and verification
+
+Lanzou publishes no checksum of its own, so a hash can only be compared against
+an earlier report of the same download. That still catches a file that was
+truncated after the fact, or one that something else overwrote.
+
+```bash
+# download and record what happened
+uv run lanzou-dl "$SHARE" -p "$PWD" -o out --json-report out/run.json
+
+# did anything change on disk since?
+uv run lanzou-dl --verify-report out/run.json
+#       ok  demo1.zip
+#     SIZE  demo2.zip  expected 1000000, got 100000
+# 1 of 2 file(s) intact
+
+# fetch just the damaged or failed ones; the report is updated in place
+uv run lanzou-dl --retry-report out/run.json -p "$PWD"
+uv run lanzou-dl --verify-report out/run.json
+```
+
+`--retry-report` needs no share link, because the report records it. What it
+re-fetches is the union of the entries that failed during the original run and
+the entries that verification now finds missing, truncated or altered, so the
+two commands above chain together.
+
+A retry overlays its results onto the report it read instead of replacing it, so
+the files that were already fine stay recorded and `--verify-report` keeps
+covering them. The run report carries `"kind": "run"` and `--list --json-report`
+writes `"kind": "listing"`, so a listing cannot be fed to `--verify-report` by
+mistake.
 
 ## Behaviour on re-runs
 
@@ -102,11 +143,13 @@ wins.
   across runs.
 - Only shares reachable without an account are handled. Files behind a real
   interactive captcha are out of scope.
-- A bare single-file link (`/iXXXXXXX`) works when its page offers the `/fn`
-  handshake. When it instead shows its own password prompt, Lanzou answers
-  密码错误 for the folder password (verified against both `ajaxfile.php` and
-  the older `ajaxm.php`, with and without the newer `websign` fields), so the
-  tool reports that and points at the folder link rather than guessing.
+- A bare single-file link (`/iXXXXXXX`) works with the file's own 提取码, which
+  is what its password prompt asks for. A file that also lives inside a
+  password-protected folder is the exception: Lanzou answers 密码错误 for the
+  folder password on the bare link (checked against both `ajaxfile.php` and the
+  older `ajaxm.php`, with and without the newer `websign` fields), so the tool
+  says so and points at the folder link. Those two pages have byte-identical
+  request shapes, so the difference is on Lanzou's side, not a parsing choice.
 - Promoted rows in a folder listing (`t != 0`) point outside the share and are
   skipped.
 - The tool reads the parameters each page publishes rather than hard-coding an
@@ -120,10 +163,11 @@ wins.
 ```
 src/lanzou_dl/
   acw.py         Aliyun acw_sc__v2 challenge solver
-  client.py      httpx wrapper that answers the challenge per host
+  client.py      httpx wrapper that answers the challenge, plus the sign throttle
   jsparse.py     readers for the inline JavaScript that drives the XHRs
   share.py       share parsing, folder listing, download-URL handshake
-  downloader.py  parallel downloads, resume, size verification
+  downloader.py  parallel downloads, resume, size and hash verification
+  report.py      the run report, retries and re-verification
   cli.py         command line interface
 tests/
   fixtures/      captured page variants the parsers are tested against
@@ -137,3 +181,8 @@ uv run pytest
 uv run ruff check .
 uv run ruff format --check .
 ```
+
+`.github/workflows/ci.yml` runs exactly those steps on Linux and Windows against
+Python 3.11 and 3.13. The unit tests never touch the network; the workflow also
+carries a manual `workflow_dispatch` job that lists one share through the real
+site when you want that.

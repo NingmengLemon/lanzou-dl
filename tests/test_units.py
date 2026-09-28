@@ -15,6 +15,7 @@ from lanzou_dl.downloader import plan_paths, safe_filename
 from lanzou_dl.jsparse import FIRST_AJAX, PageFormatError, ajax_data, ajax_url, js_var
 from lanzou_dl.share import (
     RemoteFile,
+    _entries_to_files,
     _fn_endpoint,
     parse_share_url,
     parse_size,
@@ -290,6 +291,41 @@ async def test_throttle_with_zero_interval_does_not_sleep() -> None:
     async with gate:
         pass
     assert time.monotonic() - started < 0.05
+
+
+def test_folder_page_fixture() -> None:
+    """The listing page publishes every filemoreajax.php field inline."""
+    body = (FIXTURES / "folder_pwd.html").read_text(encoding="utf-8")
+    fields = ajax_data(body, marker="filemoreajax.php", skip=frozenset({"pg", "pwd"}))
+    assert fields["lx"] == "2"
+    assert fields["fid"].isdigit()
+    assert fields["rep"] == "0"
+    assert fields["up"] == "1"
+    assert fields["ls"] == "1"
+    # uid, puid and the anti-abuse tokens are redacted in the fixture, and `t`/`k`
+    # resolve to those redacted vars rather than to junk.
+    assert fields["uid"] == "REDACTED"
+    assert fields["puid"] == "REDACTED"
+    assert fields["t"] == "REDACTED"
+    assert fields["k"] == "REDACTED"
+    # `pg` and `pwd` are supplied by the caller, and `var pwd;` has no value to read.
+    assert "pg" not in fields
+    assert "pwd" not in fields
+
+
+def test_entries_to_files_skips_rows_that_are_not_files() -> None:
+    items: list[object] = [
+        {"id": "iAAA?webpage=x", "name_all": "keep.gif", "size": "1.0 M", "t": 0},
+        {"id": "-1", "name_all": "placeholder", "size": "1 K", "t": 0},
+        {"id": "https://ad.example/x", "name_all": "external", "size": "1 K", "t": 0},
+        {"id": "iBBB", "name_all": "promoted<em>推广</em>", "size": "1 K", "t": 1},
+        "not a dict",
+    ]
+    files = _entries_to_files(items)
+    assert [remote.name for remote in files] == ["keep.gif"]
+    assert files[0].file_id == "iAAA?webpage=x"
+    assert files[0].size_bytes == 1048576
+    assert files[0].size_slack == 104857
 
 
 def test_plan_paths_disambiguates_duplicates(tmp_path) -> None:

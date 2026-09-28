@@ -11,3 +11,6 @@ build/
 # default download target and any local scratch output
 downloads/
 *.part
+
+# local share links used for live smoke tests
+local/
