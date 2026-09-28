@@ -28,3 +28,6 @@ All notable changes are recorded here. The format follows
   is failed or damaged and merges the outcome back into the report.
 - Non-zero exit codes with the failure list repeated on stderr, so a run cannot
   end quietly with missing files.
+
+[Unreleased]: https://github.com/NingmengLemon/lanzou-dl/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/NingmengLemon/lanzou-dl/releases/tag/v0.1.0
