@@ -1,0 +1,53 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      share:
+        description: Share link to list
+        required: true
+      password:
+        description: Share password, if the share needs one
+        required: false
+        default: ""
+
+jobs:
+  check:
+    name: ${{ matrix.os }} / py${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+
+      # setup-uv no longer publishes floating major tags, so pin the release.
+      # The SHA is the one the official uv documentation recommends.
+      - name: Install uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+
+      # --locked fails if uv.lock and pyproject.toml have drifted apart.
+      - run: uv sync --locked --all-groups
+
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest -q
+
+  # The unit tests never touch the network, so a live check is opt-in only.
+  live-smoke:
+    name: live smoke (manual)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+      - run: uv sync --locked --all-groups
+      - name: Fetch one public share
+        run: uv run lanzou-dl "${{ inputs.share }}" -p "${{ inputs.password }}" --list
