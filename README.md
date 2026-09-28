@@ -20,16 +20,16 @@ Run it straight from a checkout, installing nothing:
 uvx --from . lanzou-dl --help
 ```
 
-Or put the command on your `PATH`:
+Or put the command on your `PATH`, from a checkout or straight from GitHub:
 
 ```bash
 uv tool install .
+uv tool install git+https://github.com/NingmengLemon/lanzou-dl
 uv tool upgrade lanzou-dl   # after pulling new changes
 ```
 
-Once the repository has a remote, `uv tool install git+<url>` behaves the same
-way. `uv build` produces a wheel and an sdist under `dist/`; pushing a `v*` tag
-runs `.github/workflows/release.yml`, which re-runs the tests, checks that
+`uv build` produces a wheel and an sdist under `dist/`. Pushing a `v*` tag runs
+`.github/workflows/release.yml`, which re-runs the tests, checks that
 `CHANGELOG.md` mentions the version, smoke-tests both artifacts, and publishes
 them as a GitHub release.
 
