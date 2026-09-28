@@ -54,6 +54,22 @@ jobs:
       - name: Check the changelog mentions this version
         run: grep -q "## \[${{ steps.version.outputs.value }}\]" CHANGELOG.md
 
+      # --generate-notes only links to a compare page, which says nothing on a
+      # first release. The changelog section is the actual description. The
+      # second stop condition drops the link definitions at the end of the file,
+      # which are not part of any one section.
+      - name: Extract the changelog section for this version
+        run: |
+          version="${{ steps.version.outputs.value }}"
+          awk -v v="$version" '
+            index($0, "## [" v "]") == 1 { capture = 1; next }
+            capture && index($0, "## [") == 1 { exit }
+            capture && index($0, "[") == 1 { exit }
+            capture { print }
+          ' CHANGELOG.md > release-notes.md
+          test -s release-notes.md
+          cat release-notes.md
+
       - run: uv build
 
       # Prove the artifacts run on their own before publishing them.
@@ -68,7 +84,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "v${{ steps.version.outputs.value }}" dist/* \
-            --generate-notes --verify-tag
+            --notes-file release-notes.md --title "v${{ steps.version.outputs.value }}" \
+            --verify-tag
 
       - name: Summarise
         run: |
