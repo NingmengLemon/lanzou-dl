@@ -80,6 +80,66 @@ def test_report_rejects_invalid_json(tmp_path: Path) -> None:
         Report.load(path)
 
 
+def test_describe_error_never_returns_an_empty_string() -> None:
+    """A report that says a file failed without saying how is useless."""
+    from lanzou_dl.downloader import describe_error
+
+    assert describe_error(TimeoutError()) == "TimeoutError"
+    assert describe_error(OSError()) == "OSError"
+    assert describe_error(ValueError("bad sign")) == "ValueError: bad sign"
+    assert describe_error(None) == "unknown error"
+
+
+def test_attempts_survive_the_report_round_trip(tmp_path: Path) -> None:
+    original = _report(
+        tmp_path,
+        [FileResult("a.gif", "downloaded", size=12, attempts=3)],
+    )
+    path = tmp_path / "report.json"
+    original.save(path)
+    assert Report.load(path).files[0].attempts == 3
+    # A report written before this field existed still reads back as one attempt.
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    del payload["files"][0]["attempts"]
+    assert Report.from_json(payload).files[0].attempts == 1
+
+
+def test_a_version_1_report_still_loads(tmp_path: Path) -> None:
+    """Version 1 named the schema field `kind`; those files must keep working."""
+    payload = {
+        "kind": "run",
+        "version": 1,
+        "share": "https://example.invalid/b0test",
+        "output": str(tmp_path),
+        "generated": "2026-01-01T00:00:00+00:00",
+        "files": [
+            {
+                "name": "a.gif",
+                "status": "downloaded",
+                "size": 1,
+                "seconds": 0.1,
+                "sha256": "00" * 32,
+                "error": None,
+            }
+        ],
+    }
+    path = tmp_path / "v1.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    loaded = Report.load(path)
+    assert loaded.version == REPORT_VERSION
+    assert loaded.files[0].name == "a.gif"
+    assert loaded.files[0].attempts == 1
+
+
+def test_the_schema_field_is_named_type(tmp_path: Path) -> None:
+    path = tmp_path / "report.json"
+    _report(tmp_path, [FileResult("a.gif", "downloaded", size=1)]).save(path)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["type"] == "run"
+    assert "kind" not in payload
+
+
 def test_verify_accepts_intact_files(tmp_path: Path) -> None:
     target = tmp_path / "a.bin"
     target.write_bytes(b"abc")

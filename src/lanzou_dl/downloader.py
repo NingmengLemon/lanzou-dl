@@ -62,6 +62,8 @@ class FileResult:
     error: str | None = None
     #: SHA-256 of the file as it now sits on disk; ``None`` when not computed.
     sha256: str | None = None
+    #: How many attempts this file took; above 1 means a retry was needed.
+    attempts: int = 1
 
 
 def sha256_file(path: Path, chunk_size: int = 1 << 20) -> str:
@@ -153,7 +155,7 @@ async def download_all(
                     checksum=checksum,
                 )
             except (LanzouError, httpx.HTTPError, OSError) as exc:
-                result = FileResult(name=remote.name, status="failed", error=str(exc))
+                result = FileResult(name=remote.name, status="failed", error=describe_error(exc))
             async with lock:
                 results.append(result)
                 if on_done is not None:
@@ -197,6 +199,7 @@ async def download_one(
     part = path.with_name(path.name + ".part")
     started = time.monotonic()
     last_error: Exception | None = None
+    attempt = 0
 
     for attempt in range(1, retries + 1):
         try:
@@ -209,6 +212,7 @@ async def download_one(
                 size=size,
                 seconds=time.monotonic() - started,
                 sha256=sha256_file(path) if checksum else None,
+                attempts=attempt,
             )
         except (LanzouError, httpx.HTTPError, OSError) as exc:
             last_error = exc
@@ -221,8 +225,23 @@ async def download_one(
         name=remote.name,
         status="failed",
         seconds=time.monotonic() - started,
-        error=str(last_error),
+        error=describe_error(last_error),
+        attempts=attempt,
     )
+
+
+def describe_error(error: BaseException | None) -> str:
+    """Name the failure even when the exception carries no message.
+
+    ``TimeoutError`` and a bare ``OSError`` stringify to "", and a report that
+    says a file failed without saying how is worse than useless: the retry that
+    succeeded gave no way to tell what the first attempt hit.
+    """
+    if error is None:  # pragma: no cover - defensive, callers always pass one
+        return "unknown error"
+    message = str(error).strip()
+    name = type(error).__name__
+    return f"{name}: {message}" if message else name
 
 
 async def _fetch(client: Client, url: str, part: Path, *, referer: str) -> int:

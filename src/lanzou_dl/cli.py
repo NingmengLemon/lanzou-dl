@@ -292,7 +292,7 @@ def _verify(report_path: Path, directory: Path | None) -> int:
 
 def _listing_payload(ref: ShareRef, files: list[RemoteFile]) -> dict[str, object]:
     return {
-        "kind": "listing",
+        "type": "listing",
         "share": ref.url,
         "count": len(files),
         "files": [
@@ -339,6 +339,9 @@ def _progress(total: int, output: Path):
         label = _STATUS_LABEL.get(result.status, "??")
         detail = f"{result.seconds:5.1f}s" if result.status != "skipped" else "  --  "
         line = f"[{counter['done']:>{len(str(total))}}/{total}] {label} {detail} {result.name}"
+        if result.attempts > 1:
+            # A retry that worked still explains why the run took a while.
+            line += f"  (after {result.attempts} attempts)"
         if result.status == "failed":
             line += f"\n         {result.error}"
         print(line, flush=True)

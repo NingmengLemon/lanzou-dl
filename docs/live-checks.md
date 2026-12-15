@@ -47,8 +47,16 @@ in a sandbox rather than being pasted into a browser console.
 ## 2. Which `/fn` page variant came back
 
 Lanzou serves more than one variant of the `/fn` page and `src/lanzou_dl/share.py`
-reads the request out of the page's own `$.ajax` call to survive both. To see
-which one you got, resolve a file and print the body:
+reads the request out of the page's own `$.ajax` call to survive all of them. The
+variants seen so far:
+
+| marker | endpoint | notes |
+| --- | --- | --- |
+| `var domain1` | absolute `apifile.woozooo.com/ajaxfile.php` | the common one |
+| `var kweb` | absolute, same host | narrower `data` object |
+| neither | relative `/ajaxfiles.php` | script name is plural |
+
+To see which one a request returned, resolve a file and print the body:
 
 ```python
 import asyncio
@@ -66,9 +74,14 @@ async def main(share, password):
 asyncio.run(main("<share>", "<password>"))
 ```
 
-The captured variants are in `tests/fixtures/`; `var domain1` present means the
-common one, `var kweb` instead means the variant that has no `domain1` at all.
-Add a fixture when a third one appears, and a test alongside it.
+The captured variants are in `tests/fixtures/`. Add a fixture when a new one
+appears, and a test alongside it.
+
+A relative endpoint has to be resolved against the page that published it, the
+way a browser does. Handing the bare path to httpx raises
+`ValueError: unknown url type` out of urllib, which surfaces as a traceback
+rather than a message, so `share.py` joins it with the page URL and `client.py`
+refuses anything still relative.
 
 ## 3. Resume
 
@@ -89,13 +102,27 @@ Step 2 has to follow redirects. The first response is a `302` to a per-file CDN
 host such as `pdf2.webgetstore.com`, and probing only that first hop reports
 `302` and 0 bytes, which says nothing.
 
-## 4. Rate limiting
+## 4. Rate limiting and transient failures
 
 A burst of link-signing requests makes `apifile.woozooo.com` answer `HTTP 409`
 with a body of `<body> 403 </body>`. This shows up as the last file or two of a
 large share failing when `-j` is raised. `Client.resolve_gate` spaces those
 requests out; if this returns, look at `DEFAULT_RESOLVE_INTERVAL` and at the
 error text, which reports the status and the body rather than just "not JSON".
+
+Failures also happen on their own: a download that takes about 75 seconds and
+then fails, where the same file succeeds in two seconds on the next run, is a
+transient network fault rather than a rejected request. Two things make that
+diagnosable instead of frustrating:
+
+- every failed entry records the exception type, because `TimeoutError` and a
+  bare `OSError` stringify to nothing and an empty `error` field explains
+  neither the failure nor the retry that followed;
+- `attempts` is recorded per file and shown as `(after N attempts)`, so a run
+  that silently retried twice does not look like a mystery.
+
+Rerunning several times and watching whether `attempts` climbs is the cheap way
+to tell a site-side throttle from a flaky link.
 
 ## Known gap
 

@@ -6,6 +6,27 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A `/fn` page that inlines a relative signing endpoint (`/ajaxfiles.php`) no
+  longer crashes with a raw `ValueError: unknown url type` traceback: the
+  endpoint is resolved against the page URL, and a URL that is still relative
+  is refused with a readable message instead.
+
+### Added
+
+- Failed downloads record the exception type, so a failure whose exception has
+  no message (`TimeoutError`, bare `OSError`) is no longer reported as an empty
+  string.
+- Report entries carry `attempts`, and the progress line shows
+  `(after N attempts)`, which makes a transient retry visible instead of just
+  making the run look slow.
+
+### Changed
+
+- The report's schema field is `type` rather than `kind`. Reports written by
+  0.1.0 still load; the format version is now 2.
+
 ## [0.1.0] - 2026-09-29
 
 ### Added

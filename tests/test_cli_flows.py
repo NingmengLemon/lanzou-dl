@@ -106,7 +106,7 @@ def test_list_json_is_machine_readable_and_marked_as_a_listing(
 ) -> None:
     assert main([SHARE, "--list", "--json"]) == EXIT_OK
     payload = json.loads(capsys.readouterr().out.split("\n", 2)[2])
-    assert payload["kind"] == "listing"
+    assert payload["type"] == "listing"
     assert payload["share"] == SHARE
     assert [entry["name"] for entry in payload["files"]] == ["a.gif", "b.gif"]
     assert "download_calls" not in offline
@@ -117,7 +117,7 @@ def test_a_listing_report_is_not_mistaken_for_a_run_report(
 ) -> None:
     listing = tmp_path / "listing.json"
     assert main([SHARE, "--list", "--json-report", str(listing)]) == EXIT_OK
-    assert json.loads(listing.read_text(encoding="utf-8"))["kind"] == "listing"
+    assert json.loads(listing.read_text(encoding="utf-8"))["type"] == "listing"
 
     assert main(["--verify-report", str(listing)]) == 1
     assert "is a --list listing" in capsys.readouterr().err

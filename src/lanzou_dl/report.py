@@ -17,11 +17,12 @@ from typing import Any
 
 from .downloader import FileResult, sha256_file
 
-REPORT_VERSION = 1
+REPORT_VERSION = 2
 
 #: Marks the schema of this file. ``--list --json-report`` writes the same flag
-#: with ``kind: "listing"``, so a run report has to say which one it is.
-REPORT_KIND = "run"
+#: with ``type: "listing"``, so a run report has to say which one it is.
+#: Version 1 called this field ``kind``; those files still load.
+REPORT_TYPE = "run"
 
 _VERIFIABLE = ("downloaded", "skipped")
 
@@ -87,7 +88,7 @@ class Report:
 
     def to_json(self) -> dict[str, Any]:
         return {
-            "kind": REPORT_KIND,
+            "type": REPORT_TYPE,
             "version": self.version,
             "share": self.share,
             "output": str(self.output),
@@ -98,6 +99,7 @@ class Report:
                     "status": entry.status,
                     "size": entry.size,
                     "seconds": round(entry.seconds, 3),
+                    "attempts": entry.attempts,
                     "sha256": entry.sha256,
                     "error": entry.error,
                 }
@@ -116,18 +118,21 @@ class Report:
         where = f" in {source}" if source else ""
         if not isinstance(payload, dict):
             raise ReportError(f"a report must be a JSON object{where}")
-        kind = payload.get("kind")
-        if kind != REPORT_KIND:
-            hint = (
-                "; that file is a --list listing, which has no per-file results"
-                if kind == "listing"
-                else ""
-            )
-            raise ReportError(f"expected a {REPORT_KIND!r} report, got kind {kind!r}{where}{hint}")
-        version = payload.get("version")
-        if version != REPORT_VERSION:
+        # The schema marker is checked before the version: a --list listing has
+        # no `version` at all, and "this is a listing" is the useful thing to say.
+        field = "type" if "type" in payload else "kind"
+        found = payload.get(field)
+        if found == "listing":
             raise ReportError(
-                f"report version {version!r}{where} is not the supported {REPORT_VERSION}"
+                f"{source or 'that file'} is a --list listing, which has no per-file results"
+            )
+        if found != REPORT_TYPE:
+            raise ReportError(f"expected a {REPORT_TYPE!r} report, got {field} {found!r}{where}")
+        version = payload.get("version")
+        if not isinstance(version, int) or not 1 <= version <= REPORT_VERSION:
+            raise ReportError(
+                f"report version {version!r}{where} is not one this tool can read "
+                f"(it writes {REPORT_VERSION})"
             )
         share = payload.get("share")
         output = payload.get("output")
@@ -153,6 +158,7 @@ class Report:
                     seconds=float(entry.get("seconds") or 0.0),
                     error=entry.get("error"),
                     sha256=digest if isinstance(digest, str) else None,
+                    attempts=int(entry.get("attempts") or 1),
                 )
             )
 
