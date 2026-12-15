@@ -347,7 +347,10 @@ async def _resolve(
         if field in params:
             params[field] = password or ""
             break
-    endpoint = _fn_endpoint(body)
+    # The page may inline an absolute endpoint or a relative one such as
+    # `/ajaxfiles.php?file=...`; a browser resolves the latter against the
+    # document URL, so do the same instead of handing httpx a bare path.
+    endpoint = urljoin(referer, _fn_endpoint(body))
 
     response: httpx.Response
     async with client.resolve_gate:
@@ -357,18 +360,18 @@ async def _resolve(
             data=params,
             headers={"Referer": referer, "X-Requested-With": "XMLHttpRequest"},
         )
-    result = _json_or_raise(response, "ajaxfile.php")
+    result = _json_or_raise(response, _endpoint_label(endpoint))
 
     if str(result.get("zt")) != "1":
         info = str(result.get("inf") or result.get("info") or result)
         if any(marker in info for marker in _PASSWORD_MARKERS):
             raise SharePasswordError(f"the share rejected the password: {info}")
-        raise LanzouError(f"ajaxfile.php refused the request: {info}")
+        raise LanzouError(f"{_endpoint_label(endpoint)} refused the request: {info}")
 
     dom = str(result.get("dom") or "")
     token = str(result.get("url") or "")
     if not dom or not token:
-        raise LanzouError("ajaxfile.php returned no download target")
+        raise LanzouError(f"{_endpoint_label(endpoint)} returned no download target")
 
     suffix = ""
     for name in ("down_3", "down_1", "lanosso"):
@@ -379,11 +382,13 @@ async def _resolve(
 
 
 def _fn_endpoint(fn_body: str) -> str:
-    """Find the ``ajaxfile.php`` endpoint of a ``/fn`` page.
+    """Find the signing endpoint of a ``/fn`` page, as the page wrote it.
 
-    Lanzou serves at least two variants of this page.  Both inline the endpoint
-    in the ``$.ajax`` call, but only one of them also declares a ``domain1``
-    variable, so the inline url is read first and the variable is a fallback.
+    Lanzou serves several variants of this page. They differ in whether the
+    endpoint is absolute or relative, in whether a ``domain1`` variable exists
+    at all, and in whether the script is called ``ajaxfile.php`` or
+    ``ajaxfiles.php``. Reading the ``$.ajax`` call covers all of them, so the
+    result can be a relative path and the caller resolves it against the page.
     """
     try:
         return ajax_url(fn_body, marker=FIRST_AJAX)
@@ -393,6 +398,11 @@ def _fn_endpoint(fn_body: str) -> str:
             if value:
                 return value
         raise
+
+
+def _endpoint_label(endpoint: str) -> str:
+    """Name the signing script for error messages, whatever variant it is."""
+    return urlparse(endpoint).path.rsplit("/", 1)[-1] or "the signing endpoint"
 
 
 def _json_or_raise(response: httpx.Response, what: str) -> dict[str, object]:

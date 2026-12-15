@@ -1,0 +1,63 @@
+<!DOCTYPE HTML>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+<script type="text/javascript" src="https://images.bakstotre.com/assets/includes/js/jquery.js"></script>
+<link href="https://images.bakstotre.com/assets/img/tf5.css" rel="stylesheet" type="text/css">
+</head>
+<body>
+<div id="outime">地址超时，请刷新</div>
+
+<div class="load" id="tourl">
+文件加载中...
+</div>
+<script src="https://developer4.lanrar.com/file/kdns.js"></script>
+<script type="text/javascript">
+		var lanosso = '';
+var down_1 = '';
+var down_2 = '';
+var down_3 = '&toolsdown';
+		var wsk_sign = 'c20230908';
+		var aihidcms = '';
+		var ciucjdsdc = '';
+		var wp_sign = 'REDACTED';
+		var v3v3 = '';
+		var ajaxdata = 'REDACTED';
+		var kdns =1;
+		if (typeof(killdns)=='undefined'){
+					var kdns = 0;
+		}
+		$.ajax({
+			type : 'post',
+			url : '/ajaxfiles.php?file=123450004',
+		data : { 'action':'downprocess','websignkey':ajaxdata,'signs':ajaxdata,'sign':wp_sign,'websign':'','kd':kdns,'ves':1 },
+			dataType : 'json',
+			success:function(msg){
+				var date = msg;
+				var dom_down = date.dom;
+				if(kdns ==0){
+					dom_down = 'https://developer2oss.lanzouc.com:661';
+				}
+				if(date.zt == '1'){
+										
+										$("#tourl").html("<div><span><a class=txt href="+dom_down+"/file/"+ date.url + down_1 +" target=_blank rel=noreferrer>电信下载</a></span><span><a class='txt txtc' href="+dom_down+"/file/"+ date.url + down_2 +" target=_blank rel=noreferrer>联通下载</a></span><span><a class=txt href="+dom_down+"/file/"+ date.url + down_3 +" target=_blank rel=noreferrer>普通下载</a></span></div>");
+					
+										setTimeout('$("#outime").css("display","block");',1800000);
+				}else{
+					$("#tourl").html("网页超时，请刷新");
+				};
+				
+			},
+			error:function(jqXHR, textStatus, errorThrown){
+				//m_load(jqXHR.responseText,textStatus,errorThrown);
+				//m_load(dom_ajaxs);
+				$("#tourl").html("获取失败，请刷新");
+			}
+	
+		});
+
+</script>
+
+
+</body>
+</html>

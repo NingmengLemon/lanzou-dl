@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -103,7 +104,7 @@ class Client:
         streams normally.  The caller owns the returned response and must close it.
         """
         for attempt in range(MAX_CHALLENGE_ROUNDS + 1):
-            request = self._http.build_request(method, url, **kwargs)
+            request = self._http.build_request(method, _absolute(url), **kwargs)
             response = await self._http.send(request, stream=True)
 
             if _media_type(response) != "text/html":
@@ -148,6 +149,20 @@ class Client:
 
 def _media_type(response: httpx.Response) -> str:
     return response.headers.get("content-type", "").split(";")[0].strip().lower()
+
+
+def _absolute(url: str) -> str:
+    """Reject a URL httpx cannot build a request from, with a readable error.
+
+    httpx raises a bare ``ValueError: unknown url type`` straight out of urllib
+    for a relative path, which surfaces as a traceback instead of something a
+    user can act on. Pages do publish relative paths, so the callers resolve
+    them, and anything that still gets through is a bug worth naming.
+    """
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise LanzouError(f"expected an absolute http(s) URL, got {url!r}")
+    return url
 
 
 #: Headers that describe the wire encoding of a body we have already decoded.

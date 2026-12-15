@@ -5,12 +5,13 @@ from __future__ import annotations
 import asyncio
 import time
 from pathlib import Path
+from urllib.parse import urljoin
 
 import httpx
 import pytest
 
 from lanzou_dl import acw
-from lanzou_dl.client import Throttle, _decoded_headers
+from lanzou_dl.client import Throttle, _absolute, _decoded_headers
 from lanzou_dl.downloader import plan_paths, safe_filename
 from lanzou_dl.jsparse import FIRST_AJAX, PageFormatError, ajax_data, ajax_url, js_var
 from lanzou_dl.share import (
@@ -248,9 +249,40 @@ def test_fn_page_without_domain1_variable(fixture: str) -> None:
     assert fields["kd"] == "1"
 
 
+def test_fn_page_with_a_relative_endpoint() -> None:
+    """A third variant names a relative `ajaxfiles.php` and no domain1 at all."""
+    body = (FIXTURES / "fn_relative_ajaxfiles.html").read_text(encoding="utf-8")
+    assert js_var(body, "domain1") is None
+    endpoint = _fn_endpoint(body)
+    assert endpoint == "/ajaxfiles.php?file=123450004"
+    # Left relative it reaches httpx as a bare path, which urllib rejects with a
+    # ValueError traceback; the caller resolves it against the page instead.
+    assert urljoin("https://example.invalid/fn?abc", endpoint) == (
+        "https://example.invalid/ajaxfiles.php?file=123450004"
+    )
+    fields = ajax_data(body, marker=FIRST_AJAX)
+    assert fields["action"] == "downprocess"
+    assert fields["websign"] == ""
+    assert fields["ves"] == "1"
+
+
 def test_ajax_url_follows_an_identifier() -> None:
     html = "<script>var ep='/x.php'; $.ajax({ url : ep, data : { 'a':'1' } });</script>"
     assert ajax_url(html, marker=FIRST_AJAX) == "/x.php"
+
+
+@pytest.mark.parametrize("bad", ["/ajaxfiles.php?file=1", "ajaxfiles.php", "", "ftp://x/y"])
+def test_relative_or_unsupported_urls_are_refused_with_a_message(bad: str) -> None:
+    """Anything that gets this far is a bug, but it must not be a raw traceback."""
+    from lanzou_dl.client import LanzouError
+
+    with pytest.raises(LanzouError, match="absolute http"):
+        _absolute(bad)
+
+
+def test_absolute_urls_pass_through_unchanged() -> None:
+    url = "https://example.invalid/ajaxfiles.php?file=123450004"
+    assert _absolute(url) == url
 
 
 def test_single_file_password_page_fixture() -> None:
