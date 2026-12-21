@@ -6,6 +6,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-21
+
 ### Fixed
 
 - A `/fn` page that inlines a relative signing endpoint (`/ajaxfiles.php`) no
@@ -26,6 +28,8 @@ All notable changes are recorded here. The format follows
 
 - The report's schema field is `type` rather than `kind`. Reports written by
   0.1.0 still load; the format version is now 2.
+- Documentation is split into a concise README, a user guide and a developer
+  guide under `docs/`.
 
 ## [0.1.0] - 2026-09-29
 
@@ -50,5 +54,6 @@ All notable changes are recorded here. The format follows
 - Non-zero exit codes with the failure list repeated on stderr, so a run cannot
   end quietly with missing files.
 
-[Unreleased]: https://github.com/NingmengLemon/lanzou-dl/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/NingmengLemon/lanzou-dl/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/NingmengLemon/lanzou-dl/releases/tag/v0.1.1
 [0.1.0]: https://github.com/NingmengLemon/lanzou-dl/releases/tag/v0.1.0
