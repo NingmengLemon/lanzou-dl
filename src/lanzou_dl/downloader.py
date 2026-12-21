@@ -15,6 +15,7 @@ from urllib.parse import urljoin
 import httpx
 
 from .client import Client, LanzouError
+from .jsparse import FIRST_AJAX, PageFormatError, ajax_data, ajax_url
 from .share import RemoteFile, ShareRef, resolve_download_url
 
 CHUNK_SIZE = 1 << 16
@@ -22,6 +23,18 @@ CHUNK_SIZE = 1 << 16
 #: A download link is a short-lived token, so re-resolving is cheaper than
 #: guessing how long it stays valid.
 MAX_REDIRECTS = 10
+
+#: A node that keeps serving verification pages is looping, not progressing.
+MAX_VERIFY_ROUNDS = 3
+
+#: The download node's verification page refuses an answer until its two
+#: second loader has passed; post after that, with a little margin.
+VERIFY_WAIT_SECONDS = 2.1
+
+#: The visible button on that page calls ``down_r(2)``; its ``el=1`` and
+#: ``el=3`` siblings are white-on-white ``.goto`` decoys.
+_DEFAULT_VERIFY_EL = "2"
+_SUB_BUTTON_EL_RE = re.compile(r"""id=["']sub["'][^>]*>.*?down_r\(\s*(\d+)\s*\)""", re.DOTALL)
 
 _ILLEGAL_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _DOTS_AND_SPACES = re.compile(r"[. ]+$")
@@ -49,6 +62,82 @@ _CONTENT_RANGE_TOTAL = re.compile(r"/(\d+)\s*$")
 
 class DownloadError(LanzouError):
     """A file could not be fetched intact."""
+
+
+@dataclass(frozen=True)
+class NodeVerification:
+    """The download node's "abnormal network" page, and the answer it wants."""
+
+    endpoint: str
+    file: str
+    sign: str
+    el: str
+
+
+def parse_node_verification(page_url: str, html: str) -> NodeVerification | None:
+    """Read the download node's verification page, or return ``None``.
+
+    The node serves this page on the ``/file/`` URL instead of a redirect when
+    it distrusts the client; a non-``zh-CN`` ``Accept-Language`` is enough to
+    cause it.  The page posts ``file`` and ``sign`` from its own ``$.ajax``
+    call to ``ajax.php`` beside the page.  Three buttons say 验证并下载: the
+    visible one calls ``down_r(2)``, while ``down_r(1)`` and ``down_r(3)`` are
+    white-on-white decoys that only reload the page.  The visible button's
+    number is read from its ``#sub`` element, falling back to 2 (the number
+    every live page has used) if that markup changes.
+
+    Returns ``None`` for any other HTML, leaving error-page handling as it was.
+    """
+    if "验证并下载" not in html or "down_r" not in html or "ajax.php" not in html:
+        return None
+    try:
+        fields = ajax_data(html, marker="ajax.php", skip=frozenset({"el"}))
+        # Anchor the endpoint on the call that carries this data object, not
+        # on an unrelated ``$.ajax`` that might precede it on a future page.
+        marker_at = html.find("ajax.php")
+        call_at = html.rfind(FIRST_AJAX, 0, marker_at + 1)
+        source = html[call_at:] if call_at >= 0 else html
+        route = ajax_url(source, marker=FIRST_AJAX)
+    except PageFormatError as exc:
+        raise DownloadError(f"cannot read the download node's verification page: {exc}") from exc
+    file = fields.get("file", "")
+    sign = fields.get("sign", "")
+    if not file or not sign:
+        raise DownloadError("the download node's verification page has no file/sign fields")
+    match = _SUB_BUTTON_EL_RE.search(html)
+    el = match.group(1) if match else _DEFAULT_VERIFY_EL
+    return NodeVerification(endpoint=urljoin(page_url, route), file=file, sign=sign, el=el)
+
+
+async def _pass_node_verification(
+    client: Client, page_url: str, verification: NodeVerification
+) -> str:
+    """Answer the verification page and return the fresh URL it yields."""
+    await asyncio.sleep(VERIFY_WAIT_SECONDS)
+    response = await client.request(
+        "POST",
+        verification.endpoint,
+        data={"file": verification.file, "el": verification.el, "sign": verification.sign},
+        headers={"Referer": page_url, "X-Requested-With": "XMLHttpRequest"},
+    )
+    try:
+        result = response.json()
+    except ValueError as exc:
+        snippet = re.sub(r"\s+", " ", response.text)[:200]
+        raise DownloadError(
+            f"download node verification returned HTTP {response.status_code} "
+            f"{response.headers.get('content-type', '?')} instead of JSON: {snippet!r}"
+        ) from exc
+    if not isinstance(result, dict):
+        raise DownloadError(f"download node verification returned non-object JSON: {result!r}")
+    target = str(result.get("url") or "")
+    if str(result.get("zt")) != "1":
+        raise DownloadError(f"download node verification was refused: {target or result}")
+    if "SignError" in target:
+        raise DownloadError("download node verification expired (SignError)")
+    if not target:
+        raise DownloadError("download node verification returned no URL")
+    return urljoin(page_url, target)
 
 
 @dataclass
@@ -251,7 +340,7 @@ async def _fetch(client: Client, url: str, part: Path, *, referer: str) -> int:
     if offset:
         headers["Range"] = f"bytes={offset}-"
 
-    response, final_url = await _follow_redirects(client, url, headers)
+    response, final_url = await _open_download(client, url, headers)
 
     try:
         if response.status_code == 416 and offset:
@@ -264,9 +353,6 @@ async def _fetch(client: Client, url: str, part: Path, *, referer: str) -> int:
             offset = 0  # the server ignored Range and restarted from scratch
 
         expected = _expected_size(response, offset)
-        media_type = response.headers.get("content-type", "").split(";")[0].strip().lower()
-        if media_type == "text/html":
-            await _reject_error_page(response)
 
         part.parent.mkdir(parents=True, exist_ok=True)
         written = offset
@@ -284,29 +370,61 @@ async def _fetch(client: Client, url: str, part: Path, *, referer: str) -> int:
     return written
 
 
-async def _follow_redirects(
+async def _open_download(
     client: Client, url: str, headers: dict[str, str]
 ) -> tuple[httpx.Response, str]:
-    for _ in range(MAX_REDIRECTS):
-        response = await client.open_stream("GET", url, headers=headers)
-        if response.status_code not in (301, 302, 303, 307, 308):
-            return response, url
-        location = response.headers.get("location")
-        await response.aclose()
-        if not location:
-            raise DownloadError(f"HTTP {response.status_code} without a Location header: {url}")
-        url = urljoin(url, location)
-    raise DownloadError(f"more than {MAX_REDIRECTS} redirects starting at {url}")
+    """Open *url* for streaming, following redirects and answering verification.
+
+    A 200 or 206 with an HTML body is read here: the verification page is
+    answered and the loop continues at the URL it yields, and any other HTML
+    page is a clear error instead of being streamed into the file.  A 206 is
+    read too because a resume request can meet the same page, and an HTML body
+    must never be appended to a ``.part`` file.
+    """
+    current = url
+    redirects = 0
+    verifications = 0
+    while True:
+        response = await client.open_stream("GET", current, headers=headers)
+        status = response.status_code
+        if status in (301, 302, 303, 307, 308):
+            location = response.headers.get("location")
+            await response.aclose()
+            if not location:
+                raise DownloadError(f"HTTP {status} without a Location header: {current}")
+            redirects += 1
+            if redirects > MAX_REDIRECTS:
+                raise DownloadError(f"more than {MAX_REDIRECTS} redirects starting at {url}")
+            current = urljoin(current, location)
+            continue
+        if status in (200, 206) and _is_html(response):
+            body = await response.aread()
+            await response.aclose()
+            text = body.decode("utf-8", "replace")
+            verification = parse_node_verification(current, text)
+            if verification is not None:
+                verifications += 1
+                if verifications > MAX_VERIFY_ROUNDS:
+                    raise DownloadError(
+                        f"more than {MAX_VERIFY_ROUNDS} verification pages starting at {url}"
+                    )
+                current = await _pass_node_verification(client, current, verification)
+                continue
+            raise _html_error(text)
+        return response, current
 
 
-async def _reject_error_page(response: httpx.Response) -> None:
-    """Turn an HTML body served in place of a file into a clear error."""
-    body = await response.aread()
-    text = body.decode("utf-8", "replace")
+def _is_html(response: httpx.Response) -> bool:
+    media_type = response.headers.get("content-type", "").split(";")[0].strip().lower()
+    return media_type == "text/html"
+
+
+def _html_error(text: str) -> DownloadError:
+    """Describe an HTML body served in place of a file."""
     for marker in _ERROR_MARKERS:
         if marker in text:
-            raise DownloadError(f"server answered with the error page {marker!r}")
-    raise DownloadError("server answered with an HTML page instead of the file")
+            return DownloadError(f"server answered with the error page {marker!r}")
+    return DownloadError("server answered with an HTML page instead of the file")
 
 
 def _expected_size(response: httpx.Response, offset: int) -> int | None:
