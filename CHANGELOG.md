@@ -6,6 +6,10 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The project is released under the MIT License.
+
 ### Fixed
 
 - Downloads no longer fail when the download node answers the `/file/` URL with

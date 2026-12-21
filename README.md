@@ -47,3 +47,7 @@ Run `lanzou-dl --help` for every option.
   limits.
 - [docs/development.md](docs/development.md) covers how it works, the layout,
   tests and releases.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
