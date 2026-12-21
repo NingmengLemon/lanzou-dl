@@ -18,6 +18,17 @@ exchange described in `lanzou_dl.share`. The resulting URL expires quickly,
 which is why `download_one` re-resolves it before every retry rather than
 caching it.
 
+**The node verification page.** Instead of redirecting to the CDN, the download
+node can answer the `/file/` URL with a 200 HTML page that shows three
+`验证并下载` buttons and a two-second loader. Only the middle button works; the
+other two are decoys styled white-on-white by `.goto`, and their posts (`el=1`,
+`el=3`) are answered `验证码错误`. `downloader._open_download` detects the page,
+reads `file`, `sign` and the visible button's number, waits out the loader,
+posts them to `ajax.php`, and continues at the URL the reply carries. A
+`SignError` or refusal raises `DownloadError`, so the normal per-file retry
+starts again with a fresh link. The live triggers and measurements are in
+`docs/live-checks.md`.
+
 The signing endpoint throttles bursts: a dozen signing requests in the same
 second come back as `HTTP 409` with a body of `<body> 403 </body>`. Signing is
 therefore spaced by `Client.resolve_gate` independently of `-j`, so raising the

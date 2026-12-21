@@ -124,6 +124,73 @@ diagnosable instead of frustrating:
 Rerunning several times and watching whether `attempts` climbs is the cheap way
 to tell a site-side throttle from a flaky link.
 
+## 5. The download node's verification page
+
+The node behind a resolved `/file/` URL decides whether to redirect to the CDN
+or serve its verification page partly from `Accept-Language`. In testing, any
+value that did not start with `zh-CN` got the 200 HTML page: `zh-TW,zh;q=0.9`,
+`en-US,en;q=0.9`, `ja-JP,ja;q=0.9` and an empty header. `zh-CN,zh;q=0.9` and
+`zh-CN,zh;q=0.9,en;q=0.8` got the ordinary 302. Whether the source address
+adds further triggers was not tested.
+
+The captured page is `tests/fixtures/node_verify.html` (tokens redacted), and
+`tests/test_node_verify.py` covers the parser and the request sequence. Facts
+confirmed against the live page:
+
+- Three buttons call `down_r(1)`, `down_r(2)` and `down_r(3)`. Only the middle
+  one is visible in the page's own light styling; the other two carry the
+  `.goto` class, which is white text on white. A forced dark colour scheme
+  makes them visible, which is how the page ends up showing three identical
+  buttons.
+- `el=2` is accepted. `el=1` and `el=3` answer
+  `{"zt":0,"url":"验证码错误"}` and the page's own JS reloads it.
+- Posting `el=2` immediately answers `{"zt":1,"url":"?SignError"}`. Posting
+  after the two-second loader (2.2 s by hand) answers `zt: 1` with a
+  `zip*.webgetstore.com` URL; a `Range: bytes=0-7` request to it returns `206`
+  and bytes starting `PK`.
+- `file` is a 344-character base64 blob decoding to 256 bytes; `sign` is a
+  32-character base64 token. Neither needs to be interpreted, only replayed.
+
+To run the handler against the real site, force the header on the shared client
+and log the parser hits:
+
+```python
+import asyncio
+from pathlib import Path
+
+from lanzou_dl import downloader
+from lanzou_dl.client import Client
+from lanzou_dl.share import list_files, parse_share_url
+
+
+async def main(share: str, password: str, out: Path) -> None:
+    hits = []
+    parse = downloader.parse_node_verification
+
+    def spy(page_url, html):
+        result = parse(page_url, html)
+        if result is not None:
+            hits.append((result.endpoint, result.el))
+        return result
+
+    downloader.parse_node_verification = spy
+    ref = parse_share_url(share)
+    async with Client(headers={"Accept-Language": "en-US,en;q=0.9"}) as client:
+        files = await list_files(client, ref, password)
+        results = await downloader.download_all(
+            client, ref, files, out, password=password, overwrite=True
+        )
+    print(hits)
+    print([(result.name, result.status) for result in results])
+
+
+asyncio.run(main("<share>", "<password>", Path("out")))
+```
+
+With that header, a two-file share hit the verification page twice and both
+files finished in one attempt with the same SHA-256 as an ordinary run; the
+default header hit it zero times.
+
 ## Known gap
 
 Subfolders inside a share are a paid Lanzou feature. No account available here

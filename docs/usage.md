@@ -86,8 +86,8 @@ something else.
 
 - Download URLs are time-limited and single-purpose; they are not reusable
   across runs.
-- Only shares reachable without an account are handled. Files behind a real
-  interactive captcha are out of scope.
+- Only shares reachable without an account are handled. Files behind an
+  interactive captcha that needs user input are out of scope.
 - A bare single-file link (`/iXXXXXXX`) works with the file's own 提取码, which
   is what its password prompt asks for. A file that also lives inside a
   password-protected folder is the exception: Lanzou answers 密码错误 for the
@@ -103,3 +103,9 @@ something else.
   downloading the wrong thing. If Aliyun rotates its challenge constants,
   `ChallengeFailed` names `src/lanzou_dl/acw.py`, which is the one file to
   update.
+- A download node that distrusts the client (the client's `Accept-Language`
+  not starting with `zh-CN`, for instance) serves a page saying
+  `系统发现您的网络异常，需要验证后下载文件` with three `验证并下载` buttons
+  instead of redirecting to the CDN. `lanzou-dl` answers that page itself:
+  it waits out the page's two-second loader, submits the working button's
+  parameters, and follows the new link. No action is needed.

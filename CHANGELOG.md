@@ -6,6 +6,18 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Downloads no longer fail when the download node answers the `/file/` URL with
+  its HTML verification page (`系统发现您的网络异常，需要验证后下载文件`)
+  instead of redirecting to the CDN. The page is read for its `file`, `sign`
+  and the working button's number, its two-second loader is waited out, and
+  `ajax.php` is posted before following the fresh URL. A refused answer is a
+  normal `DownloadError`, so the existing retry re-resolves a new link.
+- The node serves that page to clients whose `Accept-Language` does not start
+  with `zh-CN` (measured with `zh-TW`, `en-US`, `ja-JP` and an empty value);
+  the client's default header starts with `zh-CN`.
+
 ## [0.1.1] - 2026-12-21
 
 ### Fixed
